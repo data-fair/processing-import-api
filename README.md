@@ -49,6 +49,8 @@ adjust the types and define the primary key in the dataset schema afterwards.
 | Field | Description |
 | ----- | ----------- |
 | `apiURL` | URL of the API to harvest. |
+| `apiMethod` | `GET` (default) or `POST`. |
+| `apiBody` | JSON object sent as the body of the `POST` request, on every page. |
 | `auth` | Authentication method (none, basic, bearer, API key, OAuth 2.0 or session), see below. |
 | `pagination` | Pagination strategy: none, query parameters or next-page link. |
 

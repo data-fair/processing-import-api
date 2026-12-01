@@ -1,7 +1,7 @@
 import type { AxiosInstance } from 'axios'
 import type { LogFunctions } from '@data-fair/lib-common-types/processings.js'
 import type { ProcessingConfig } from '#types/processingConfig/index.ts'
-import { getValueByPath } from './utils.ts'
+import { getValueByPath, errorMessage } from './utils.ts'
 
 type Auth = ProcessingConfig['auth']
 
@@ -31,8 +31,9 @@ export default async (auth: Auth, axios: AxiosInstance, log: LogFunctions): Prom
     } catch (e: any) {
       // only the response body: the serialized error would carry the request, client secret included
       const status = e?.response?.status ?? e?.status
-      await log.error(`Failed to get the OAuth2 token from ${auth.tokenURL}`, e?.response?.data ?? e?.data)
-      throw new Error(`Failed to get the OAuth2 token from ${auth.tokenURL}${status ? ` (HTTP ${status})` : `: ${e?.message ?? e}`}`)
+      const detail = errorMessage(e)
+      await log.error(`Failed to get the OAuth2 token from ${auth.tokenURL}${status ? ` (HTTP ${status})` : ''}: ${detail}`)
+      throw new Error(`Failed to get the OAuth2 token from ${auth.tokenURL}${status ? ` (HTTP ${status})` : ''}: ${detail}`)
     }
   } else if (auth.authMethod === 'session') {
     // Log in once, then send the returned token in a header on every data request.
@@ -63,7 +64,16 @@ export default async (auth: Auth, axios: AxiosInstance, log: LogFunctions): Prom
 
     await log.debug(`Fetch session token (${loginMethod.toUpperCase()} ${auth.loginURL}) with headers: ${JSON.stringify(Object.keys(headersSession))}`)
     // credentials in the headers or the body: never follow a redirect that would resend them elsewhere
-    const sessionRes = await axios({ method: loginMethod, url: auth.loginURL as string, headers: headersSession, data: body, maxRedirects: 0, timeout: 60000 })
+    let sessionRes
+    try {
+      sessionRes = await axios({ method: loginMethod, url: auth.loginURL as string, headers: headersSession, data: body, maxRedirects: 0, timeout: 60000 })
+    } catch (e: any) {
+      // never rethrow the axios error: it carries the login headers or body, credentials included
+      const status = e?.response?.status ?? e?.status
+      const detail = errorMessage(e)
+      await log.error(`Failed to get the session token from ${auth.loginURL}${status ? ` (HTTP ${status})` : ''}: ${detail}`)
+      throw new Error(`Failed to get the session token from ${auth.loginURL}${status ? ` (HTTP ${status})` : ''}: ${detail}`)
+    }
     const token = sessionRes.data && getValueByPath(sessionRes.data, tokenPath)
     if (typeof token === 'string' && token) {
       headers[tokenHeader] = token

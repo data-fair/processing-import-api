@@ -48,6 +48,26 @@ export const externalRequestOptions = (url: string, credentialHeaders: string[] 
 }
 
 /**
+ * Readable message of an HTTP error, safe to log: the response body is the actionable part,
+ * and the error object itself is never returned as it carries the request, credentials included.
+ * Both axios instances used by a processing reject with a response-like object rather than an
+ * AxiosError, and they don't agree on its shape: the runtime one carries a formatted `message`,
+ * the test harness only the raw body.
+ */
+export const errorMessage = (err: any): string => {
+  const data = err?.response?.data ?? err?.data
+  if (typeof data === 'string' && data) return data
+  if (typeof data?.message === 'string') return data.message
+  if (data) return JSON.stringify(data)
+  const headers = err?.response?.headers
+  const challenge = typeof headers?.get === 'function' ? headers.get('www-authenticate') : headers?.['www-authenticate']
+  if (typeof challenge === 'string' && challenge) return challenge
+  if (typeof err?.message === 'string') return err.message
+  const status = err?.response?.status ?? err?.status
+  return status ? `HTTP ${status}` : String(err)
+}
+
+/**
  * Run a Data Fair POST with a retry on HTTP 429. The processing axios retries idempotent methods
  * only, never POST. Only 429 is retried: the request was refused before being processed, whereas
  * a 5xx on a dataset creation or a bulk upload may have been partially applied. `fn` is a thunk so

@@ -98,8 +98,28 @@
           "title": "API URL",
           "x-i18n-title": { "fr": "URL de l'API" },
           "type": "string",
-          "description": "Full URL of the request, fixed parameters included (e.g. `https://api.example.com/v2/items?contract_id=1234`). The pagination parameters are added automatically. Only GET requests returning JSON are supported.",
-          "x-i18n-description": { "fr": "URL complète de la requête, paramètres fixes compris (ex : `https://api.exemple.fr/v2/items?contract_id=1234`). Les paramètres de pagination y sont ajoutés automatiquement. Seules les requêtes GET renvoyant du JSON sont prises en charge." }
+          "description": "Full URL of the request, fixed parameters included (e.g. `https://api.example.com/v2/items?contract_id=1234`). The pagination parameters are added automatically. The response must be JSON.",
+          "x-i18n-description": { "fr": "URL complète de la requête, paramètres fixes compris (ex : `https://api.exemple.fr/v2/items?contract_id=1234`). Les paramètres de pagination y sont ajoutés automatiquement. La réponse doit être du JSON." }
+        },
+        "apiMethod": {
+          "title": "HTTP method",
+          "x-i18n-title": { "fr": "Méthode HTTP" },
+          "type": "string",
+          "description": "`GET` by default. Choose `POST` for APIs that expect their criteria in the request body.",
+          "x-i18n-description": { "fr": "`GET` par défaut. Choisissez `POST` pour les API qui attendent leurs critères dans le corps de la requête." },
+          "enum": ["GET", "POST"],
+          "default": "GET"
+        },
+        "apiBody": {
+          "title": "Request body (JSON)",
+          "x-i18n-title": { "fr": "Corps de la requête (JSON)" },
+          "type": "string",
+          "description": "JSON object sent as the body of the `POST` request, on every page.",
+          "x-i18n-description": { "fr": "Objet JSON envoyé comme corps de la requête `POST`, à chaque page." },
+          "layout": {
+            "comp": "textarea",
+            "if": "parent.data.apiMethod === 'POST'"
+          }
         },
         "auth": {
           "type": "object",

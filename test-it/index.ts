@@ -9,7 +9,7 @@ import testUtils from '@data-fair/lib-processing-dev/tests-utils.js'
 import * as importApiPlugin from '../index.ts'
 import { run, stop } from '../lib/execute.ts'
 import { flattenData, blockHeaders } from '../lib/flatten.ts'
-import { getValueByPath, externalRequestOptions, dfRetry } from '../lib/utils.ts'
+import { getValueByPath, externalRequestOptions, dfRetry, errorMessage } from '../lib/utils.ts'
 import getAuthHeaders from '../lib/authentications.ts'
 
 import processingConfigSchema from '../processing-config-schema.json' with { type: 'json' }
@@ -212,6 +212,42 @@ describe('import-api processing', () => {
     assert.equal(headers.Authorization, 'Bearer tok')
   })
 
+  it('should not leak the client secret when the token request fails', async () => {
+    nock('https://oauth.test').post('/token').reply(400, { error: 'invalid_client', error_description: 'Client authentication failed' })
+    const logs: string[] = []
+    const log = { debug: async () => {}, error: async (msg: string) => { logs.push(msg) } } as any
+    await assert.rejects(
+      getAuthHeaders({
+        authMethod: 'oauth2',
+        grantType: 'client_credentials',
+        tokenURL: 'https://oauth.test/token',
+        clientId: 'client',
+        clientSecret: 'super-secret'
+      }, axios, log),
+      (err: any) => {
+        assert.equal(err.config, undefined)
+        assert.match(err.message, /invalid_client/)
+        assert.ok(!err.message.includes('super-secret'))
+        return true
+      }
+    )
+    assert.ok(!logs.join('\n').includes('super-secret'))
+  })
+
+  it('should not leak the session credentials when the login fails', async () => {
+    nock('https://glpi.test').get('/apirest.php/initSession').reply(401, 'Unauthorized')
+    const log = { debug: async () => {}, error: async () => {} } as any
+    await assert.rejects(
+      getAuthHeaders({ authMethod: 'session', loginURL: 'https://glpi.test/apirest.php/initSession', username: 'user', password: 'super-secret' }, axios, log),
+      (err: any) => {
+        assert.equal(err.config, undefined)
+        assert.equal(err.response, undefined)
+        assert.ok(!err.message.includes('super-secret'))
+        return true
+      }
+    )
+  })
+
   it('should create a dataset from a public API without pagination', async function () {
     const scope = nock('https://test.com')
       .get('/api/items')
@@ -224,6 +260,48 @@ describe('import-api processing', () => {
     }, config, false)
     await run(context, true)
     assert.ok(scope.isDone())
+  })
+
+  it('should send the configured JSON body on a POST request', async function () {
+    const scope = nock('https://api.test')
+      .post('/stats', { codeTypeTerritoire: 'DEP', codeTerritoire: '33' })
+      .reply(200, { listeValeursParPeriode: [{ valeurPrincipaleNombre: 4750 }, { valeurPrincipaleNombre: 4800 }] })
+
+    const context = sireneContext(sireneConfig({
+      apiURL: 'https://api.test/stats',
+      apiMethod: 'POST',
+      apiBody: '{"codeTypeTerritoire":"DEP","codeTerritoire":"33"}',
+      resultsPath: 'listeValeursParPeriode',
+      block: { mapping: [{ key: 'valeur', path: 'valeurPrincipaleNombre' }] }
+    }))
+    await run(context, true)
+    assert.ok(scope.isDone())
+  })
+
+  it('should reject a request body that is not valid JSON', async function () {
+    const context = sireneContext({
+      apiURL: 'https://api.test/stats',
+      apiMethod: 'POST',
+      apiBody: '{oops'
+    })
+    await assert.rejects(run(context, true), /not valid JSON/)
+  })
+
+  it('should keep the credentials out of a failed API request and expose its reason', async function () {
+    nock('https://api.test')
+      .get('/stats')
+      .reply(403, { error: 'insufficient_scope' })
+
+    const context = sireneContext(sireneConfig({
+      apiURL: 'https://api.test/stats',
+      auth: { authMethod: 'bearerAuth', token: 'secret-token' }
+    }))
+    await assert.rejects(run(context, true), (err: any) => {
+      assert.equal(err.config, undefined)
+      assert.match(err.message, /insufficient_scope/)
+      assert.ok(!err.message.includes('secret-token'))
+      return true
+    })
   })
 
   it('should create a dataset from the sirene API without uploading', async function () {
@@ -512,6 +590,11 @@ describe('import-api processing', () => {
   })
 
   describe('requests to the configured API', () => {
+    it('should read the reason of a failed request from the WWW-Authenticate challenge', () => {
+      const err = { response: { status: 403, data: '', headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } } }
+      assert.match(errorMessage(err), /insufficient_scope/)
+    })
+
     it('should follow a same-origin redirect with the credential headers', async () => {
       const scope = nock('https://api.test')
         .get('/old').reply(301, '', { Location: 'https://api.test/new' })

@@ -3,23 +3,7 @@ import type { ProcessingConfig } from '#types/processingConfig/index.ts'
 import util from 'node:util'
 import fs from 'node:fs'
 import FormData from 'form-data'
-import { dfRetry } from './utils.ts'
-
-/**
- * Data Fair reports why it rejected a call in the response body. Both axios instances used
- * by a processing reject with a response-like object rather than an AxiosError, and they
- * don't agree on its shape: the runtime one carries a formatted `message`, the test harness
- * only the raw body. Read the body first, it is the actionable part.
- */
-export const errorMessage = (err: any): string => {
-  const data = err?.response?.data ?? err?.data
-  if (typeof data === 'string' && data) return data
-  if (typeof data?.message === 'string') return data.message
-  if (data) return JSON.stringify(data)
-  if (typeof err?.message === 'string') return err.message
-  const status = err?.response?.status ?? err?.status
-  return status ? `HTTP ${status}` : String(err)
-}
+import { dfRetry, errorMessage } from './utils.ts'
 
 const errorStatus = (err: any): number | undefined => err?.response?.status ?? err?.status
 

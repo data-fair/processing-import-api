@@ -11,7 +11,7 @@ import { secretKeys } from './prepare.ts'
 import { getPageUrl, isSameOrigin } from './pagination.ts'
 import { flattenData, blockHeaders } from './flatten.ts'
 import { getTargetDataset, createEditableDataset, uploadToFileDataset, uploadToEditableDataset, datasetTitle } from './upload.ts'
-import { getValueByPath, externalRequestOptions } from './utils.ts'
+import { getValueByPath, externalRequestOptions, errorMessage } from './utils.ts'
 
 /**
  * True when an interruption is requested: the page loop ends and nothing is uploaded.
@@ -36,6 +36,17 @@ export const run = async (context: ProcessingContext<ProcessingConfig>, noUpload
   shouldBeStopped = false
   const { processingConfig, tmpDir, axios, log } = context
   const cfg = processingConfig as any
+
+  // The API may expect its criteria in a JSON body instead of the URL.
+  const apiMethod = cfg.apiMethod === 'POST' ? 'post' : 'get'
+  let apiBody: any
+  if (apiMethod === 'post' && cfg.apiBody) {
+    try {
+      apiBody = typeof cfg.apiBody === 'string' ? JSON.parse(cfg.apiBody) : cfg.apiBody
+    } catch {
+      throw new Error('The API request body is not valid JSON.')
+    }
+  }
 
   // ------------------ Fetch, convert and upload the data ------------------
   await log.step('Fetch and convert the data')
@@ -81,13 +92,21 @@ export const run = async (context: ProcessingContext<ProcessingConfig>, noUpload
       warnedOtherOrigin = true
     }
     const pageHeaders = sameOrigin ? headers : publicHeaders
-    const results = await axios({
-      method: 'get',
-      url: nextPageURL,
-      headers: pageHeaders,
-      ...externalRequestOptions(nextPageURL, Object.keys(pageHeaders).filter(h => h !== 'Accept')),
-      timeout: 10 * 60000 // very long timeout as we don't control the API and some export logic are very slow
-    })
+    let results
+    try {
+      results = await axios({
+        method: apiMethod,
+        url: nextPageURL,
+        headers: pageHeaders,
+        data: apiBody,
+        ...externalRequestOptions(nextPageURL, Object.keys(pageHeaders).filter(h => h !== 'Accept')),
+        timeout: 10 * 60000 // very long timeout as we don't control the API and some export logic are very slow
+      })
+    } catch (e: any) {
+      // never rethrow the axios error: it carries the request headers, credentials included
+      const status = e?.response?.status ?? e?.status
+      throw new Error(`Failed to fetch ${nextPageURL}${status ? ` (HTTP ${status})` : ''}: ${errorMessage(e)}`)
+    }
     const data = getValueByPath(results.data, cfg.resultsPath)
     if (!data) break
     if (paginated) {
